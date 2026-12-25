@@ -73,8 +73,10 @@ class CoreTest {
         assertEquals("no second try", Did.NOTHING, f.give(at, g.kind)); repeat(FALL) { f.step() }; assertNull(f.holes[at]); assertEquals("handed the wrong food, it is not counted as missed as well", 0, f.missed)
         // One that is left alone breaks the run as well.
         at = f.untilCame(); assertEquals(Did.FED, f.give(at, f.holes[at]!!.kind)); assertEquals(1, f.streak)
-        at = f.untilCame(); val left = f.holes[at]!!; while (f.now < left.until) { f.step(); f.holes.forEachIndexed { i, o -> if (o != null && o !== left && !o.fed) f.give(i, o.kind) } }
-        assertEquals(1, f.missed); assertEquals(0, f.streak.coerceAtMost(0)); assertTrue(f.longest >= 3)
+        at = f.untilCame(); val left = f.holes[at]!!
+        // (Whoever else comes out meanwhile is fed, so that only the one left alone can break the run; the run is looked at in the very tick it goes hungry, before anyone else is fed.)
+        while (f.now < left.until) { val what = f.step(); if (what and MISSED != 0) { assertEquals(left.until, f.now); assertEquals(0, f.streak) } else f.holes.forEachIndexed { i, o -> if (o != null && o !== left && !o.fed) f.give(i, o.kind) } }
+        assertEquals(1, f.missed); assertEquals(0, f.streak); assertTrue(f.longest >= 3)
     }
 
     @Test fun `no more are up at once than the round allows, and every animal is accounted for`() {
@@ -106,7 +108,8 @@ class CoreTest {
         fun kinds(delay: Int): List<Int> { val f = Field(5); val out = ArrayList<Int>(); while (!f.over) { if (f.step() and CAME != 0) out.add(f.holes.first { it?.born == f.now }!!.kind); f.holes.forEachIndexed { i, g -> if (g != null && !g.fed && f.now >= g.born + delay) f.give(i, g.kind) } }; return out }
         val idle = kinds(999); val quick = kinds(0); assertEquals(idle.take(40), quick.take(40)); assertTrue(idle.size > 40 && quick.size > 40)
         assertEquals(play(5, delay = 4).let { listOf(it.fed, it.missed, it.come) }, play(5, delay = 4).let { listOf(it.fed, it.missed, it.come) })
-        assertNotEquals(Field().seed, Field().seed.also { assertTrue(it in 1 until 1_000_000) }.let { -1 })
+        // A round begun without a seed gets one of its own.
+        val seeds = List(20) { Field().seed }; assertTrue(seeds.all { it in 1 until 1_000_000 }); assertTrue("twenty rounds, not all the same: $seeds", seeds.toSet().size > 10)
     }
 
     @Test fun `a quick hand feeds them all and a slow one fewer`() {
@@ -129,9 +132,14 @@ class CoreTest {
         // After the end nothing moves and nothing is taken.
         val told = listOf(f.fed, f.missed, f.wrong, f.come, f.now); assertEquals(0, f.step()); for (i in 0 until HOLES) assertEquals(Did.NOTHING, f.give(i, SQUIRREL)); assertEquals(told, listOf(f.fed, f.missed, f.wrong, f.come, f.now))
         // An animal fed in the last moments is counted though the round ends before it is down.
-        val g = Field(3); while (g.now < ROUND - QUIET - 1) g.step(); var fedLate = 0
-        while (!g.over) { g.step(); if (g.now >= ROUND - 4) g.holes.forEachIndexed { i, o -> if (o != null && g.give(i, o.kind) == Did.FED) fedLate++ } }
-        assertEquals(fedLate, g.fed)
+        // (Fed within the last CHEER + FALL ticks, it would be down only after the end. In some rounds nobody is still up that late; over a few rounds someone is.)
+        var late = 0
+        for (seed in 1..30) {
+            val g = Field(seed); var fedLate = 0
+            while (!g.over) { g.step(); if (g.now > ROUND - CHEER - FALL) g.holes.forEachIndexed { i, o -> if (o != null && g.give(i, o.kind) == Did.FED) { fedLate++; assertTrue(o.gone > ROUND) } } }
+            assertEquals("seed $seed", fedLate, g.fed); late += fedLate
+        }
+        assertTrue("someone was fed in the last moments of some round: $late", late > 0)
     }
 
     @Test fun `the best round is kept`() {

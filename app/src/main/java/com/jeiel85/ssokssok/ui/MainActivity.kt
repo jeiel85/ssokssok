@@ -1,7 +1,9 @@
 package com.jeiel85.ssokssok.ui
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -36,6 +38,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -59,6 +63,11 @@ class MainActivity : ComponentActivity() {
     private val kept by lazy { getSharedPreferences("play", Context.MODE_PRIVATE) }
     /** Whether the meadow is in front: a round stands still while it is not. */
     private var awake by mutableStateOf(false)
+    /**
+     * In a build that can be debugged, what happens in the meadow is also written to the log (tag "ssokssok"), for tools/play.py:
+     * while a round runs the screen changes too often for a screen-reader dump to be taken, so the script reads this instead.
+     */
+    private val tell: ((String) -> Unit)? by lazy { if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) { words: String -> Log.d("ssokssok", words); Unit } else null }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -69,7 +78,7 @@ class MainActivity : ComponentActivity() {
             var on by remember { mutableStateOf(kept.getBoolean("sound", true)) }
             sound.on = on
             MaterialTheme(lightColorScheme(primary = LEAF, onPrimary = PANEL, surface = PANEL, onSurface = INK)) {
-                Meadow(best, sound, on, setSound = { on = !on; kept.edit { putBoolean("sound", on) } }, save = { kept.edit { putString("best", best.log) } }, awake = awake)
+                Meadow(best, sound, on, setSound = { on = !on; kept.edit { putBoolean("sound", on) } }, save = { kept.edit { putString("best", best.log) } }, awake = awake, tell = tell)
             }
         }
     }
@@ -88,9 +97,11 @@ private const val RULES = "굴에서 다람쥐와 토끼가 얼굴을 내밀어�
  * The whole meadow: the count and the time, nine burrows, the two foods to hold.
  * `awake` is whether the meadow is in front. `open`, `at`, `part` and `frozen` are for drawing it as a picture:
  * a panel that is open, a round already under way, how far into its tick it is, and time standing still.
+ * `tell`, if given, is told what happens as it happens (see MainActivity.tell): "start", "came 3 0" (burrow and kind), "fed 3", "wrong 3", "missed 3", "left 41", "over 23 40 5" (fed, missed, wrong),
+ * "hand 1", and where things are on the screen, "cell 3 x0 y0 x1 y1" and "food 0 x0 y0 x1 y1".
  */
 @Composable
-fun Meadow(best: Best, sound: Sounds, soundOn: Boolean, setSound: () -> Unit, save: () -> Unit, awake: Boolean = true, open: String = "", at: Field? = null, part: Float = 0f, holding: Int = SQUIRREL, frozen: Boolean = false) {
+fun Meadow(best: Best, sound: Sounds, soundOn: Boolean, setSound: () -> Unit, save: () -> Unit, awake: Boolean = true, open: String = "", at: Field? = null, part: Float = 0f, holding: Int = SQUIRREL, frozen: Boolean = false, tell: ((String) -> Unit)? = null) {
     var field by remember { mutableStateOf(at) }
     var beat by remember { mutableIntStateOf(0) }
     /** The time of the round in ticks, with the part of the tick that has passed: read only where things are drawn. */
@@ -120,6 +131,12 @@ fun Meadow(best: Best, sound: Sounds, soundOn: Boolean, setSound: () -> Unit, sa
                 owed -= 1f; val what = f.step()
                 if (what and CAME != 0) sound.pop()
                 if (what and ENDED != 0) { record = best.note(f.fed); save(); sound.done() }
+                if (tell != null) {
+                    if (what and CAME != 0) f.holes.forEachIndexed { i, g -> if (g != null && g.born == f.now) tell("came ${i + 1} ${g.kind}") }
+                    if (what and MISSED != 0) f.holes.forEachIndexed { i, g -> if (g != null && !g.fed && !g.wrong && g.until == f.now) tell("missed ${i + 1}") }
+                    if (f.now % TICKS == 0) tell("left ${f.left}")
+                    if (what and ENDED != 0) tell("over ${f.fed} ${f.missed} ${f.wrong}")
+                }
                 if (what != 0 || f.now % TICKS == 0) beat++
             }
             time = f.now + owed.coerceIn(0f, .999f)
@@ -128,9 +145,12 @@ fun Meadow(best: Best, sound: Sounds, soundOn: Boolean, setSound: () -> Unit, sa
     /** The food in hand is held out to a burrow. Called from touches, so it reads what is true at that moment. */
     val give by rememberUpdatedState<(Int) -> Unit> { hole ->
         val now = field
-        if (now != null && !paused) when (now.give(hole, hand)) { Did.FED -> { sound.munch(); beat++ }; Did.WRONG -> { sound.nope(); beat++ }; Did.NOTHING -> {} }
+        if (now != null && !paused) when (now.give(hole, hand)) { Did.FED -> { sound.munch(); tell?.invoke("fed ${hole + 1}"); beat++ }; Did.WRONG -> { sound.nope(); tell?.invoke("wrong ${hole + 1}"); beat++ }; Did.NOTHING -> {} }
     }
-    fun begin() { field = Field(); time = 0f; record = false; sheet = ""; beat++ }
+    fun begin() { field = Field(); time = 0f; record = false; sheet = ""; beat++; tell?.invoke("start") }
+    if (tell != null) LaunchedEffect(hand) { tell("hand $hand") }
+    /** (For `tell` only: where a thing is in the window, which is the whole screen.) */
+    fun Modifier.told(what: String) = if (tell == null) this else onGloballyPositioned { c -> c.boundsInWindow().let { tell("$what ${it.left.toInt()} ${it.top.toInt()} ${it.right.toInt()} ${it.bottom.toInt()}") } }
 
     BackHandler(sheet == "rules") { sheet = "" }
     Box(Modifier.fillMaxSize().drawBehind { meadow() }) {
@@ -162,7 +182,7 @@ fun Meadow(best: Best, sound: Sounds, soundOn: Boolean, setSound: () -> Unit, sa
                         val i = row * 3 + col; val g = f?.holes?.get(i)
                         val says = if (g == null || g.wrong || (!g.fed && f.now >= g.until)) "비어 있음" else if (g.fed) "${ANIMALS[g.kind]}, 먹었음" else ANIMALS[g.kind]
                         Canvas(
-                            Modifier.weight(1f).fillMaxHeight()
+                            Modifier.weight(1f).fillMaxHeight().told("cell ${i + 1}")
                                 // (A touch counts as soon as the finger is down, not when it is lifted.)
                                 .pointerInput(i) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false); give(i) } }
                                 .semantics { contentDescription = "굴 ${i + 1}: $says"; role = Role.Button; onClick("먹이 주기") { give(i); true } },
@@ -173,7 +193,7 @@ fun Meadow(best: Best, sound: Sounds, soundOn: Boolean, setSound: () -> Unit, sa
             }
             @Composable fun Foods(modifier: Modifier, upright: Boolean) {
                 @Composable fun Food(k: Int, m: Modifier) = Row(
-                    m.clip(RoundedCornerShape(20.dp)).background(if (hand == k) PANEL else PANEL.copy(alpha = .55f)).border(if (hand == k) 4.dp else 1.dp, if (hand == k) TINTS[k] else INK.copy(alpha = .2f), RoundedCornerShape(20.dp))
+                    m.told("food $k").clip(RoundedCornerShape(20.dp)).background(if (hand == k) PANEL else PANEL.copy(alpha = .55f)).border(if (hand == k) 4.dp else 1.dp, if (hand == k) TINTS[k] else INK.copy(alpha = .2f), RoundedCornerShape(20.dp))
                         .selectable(hand == k, role = Role.RadioButton) { hand = k }.semantics { contentDescription = "${FOODS[k]}, ${ANIMALS[k]}에게" }.padding(horizontal = 12.dp, vertical = if (low) 6.dp else 10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
                 ) {
@@ -223,7 +243,8 @@ private fun Round(icon: ImageVector, says: String, onClick: () -> Unit) = IconBu
 /** A panel over the meadow. A touch beside it closes it, if it can be closed. */
 @Composable
 private fun Panel(title: String, close: (() -> Unit)?, dim: Boolean = true, content: @Composable ColumnScope.() -> Unit) = Box(
-    Modifier.fillMaxSize().background(Color(if (dim) 0x99000000 else 0x33000000)).pointerInput(close) { detectTapGestures { close?.invoke() } }.safeDrawingPadding().padding(24.dp), contentAlignment = Alignment.Center,
+    // (A panel that cannot be closed leaves what shows beside it to be touched: the rules and the sound can be reached before a round is started. Burrows take nothing then.)
+    Modifier.fillMaxSize().background(Color(if (dim) 0x99000000 else 0x33000000)).then(if (close != null) Modifier.pointerInput(close) { detectTapGestures { close() } } else Modifier).safeDrawingPadding().padding(24.dp), contentAlignment = Alignment.Center,
 ) {
     Column(
         Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(24.dp)).background(PANEL).pointerInput(Unit) { detectTapGestures { } }.semantics { paneTitle = title }.verticalScroll(rememberScrollState()).padding(22.dp),
