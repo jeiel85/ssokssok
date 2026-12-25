@@ -200,9 +200,15 @@ SPOTS = (dict(log.cells), dict(log.foods))
 
 # Other shapes of screen: opened anew in each, the nine burrows and the two foods are laid out whole and large enough to touch.
 def whole(what, dp, wide, high):
-    log.take(); log.cells.clear(); log.foods.clear(); start(); log.take(); boxes = list(log.cells.values()) + list(log.foods.values())
-    small = [b for b in log.cells.values() if b[2] - b[0] < 80 * dp or b[3] - b[1] < 80 * dp] + [b for b in log.foods.values() if b[2] - b[0] < 120 * dp or b[3] - b[1] < 48 * dp]
-    out = [b for b in boxes if b[0] < 0 or b[1] < 0 or b[2] > wide or b[3] > high]
+    """(Turned on its side, the game first comes up upright, as the home screen stands, and is turned a moment later, saying anew where its burrows are:
+    what counts is how they lie once it is still, so they are read again for some seconds.)"""
+    log.take(); log.cells.clear(); log.foods.clear(); start(); end = time.time() + 12
+    while True:
+        log.take(); boxes = list(log.cells.values()) + list(log.foods.values())
+        small = [b for b in log.cells.values() if b[2] - b[0] < 80 * dp or b[3] - b[1] < 80 * dp] + [b for b in log.foods.values() if b[2] - b[0] < 120 * dp or b[3] - b[1] < 48 * dp]
+        out = [b for b in boxes if b[0] < 0 or b[1] < 0 or b[2] > wide or b[3] > high]
+        if (len(log.cells) == 9 and len(log.foods) == 2 and not small and not out) or time.time() >= end: break
+        time.sleep(.5)
     shot(what.replace(" ", "-")); check(len(log.cells) == 9 and len(log.foods) == 2 and not small and not out, f"{what}: nine burrows and two foods, none too small {small[:3]} or off the screen {out[:3]}")
 sh("wm size 720x1280; wm density 320"); time.sleep(2); whole("a small phone", 2.0, 720, 1280)
 sh("wm size reset; wm density reset; settings put system accelerometer_rotation 0; settings put system user_rotation 1"); time.sleep(3); whole("on its side", 2.625, 2400, 1080)
