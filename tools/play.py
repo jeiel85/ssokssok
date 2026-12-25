@@ -219,8 +219,10 @@ sh("settings put system font_scale 1.0"); time.sleep(1)
 adb("uninstall", PKG); adb("install", "-r", RELEASE); PKG = "com.jeiel85.ssokssok"
 m = start(); check(m["panel"] == "start" and m["fed"] == 0, "the release build opens on a new meadow")
 tap(m["go"]); cells, foods = SPOTS
-for turn in range(4):
-    f = middle(foods[turn % 2]); sh(f"input tap {int(f[0])} {int(f[1])}; " + "; ".join(f"input tap {int(x)} {int(y)}" for x, y in (middle(cells[n]) for n in sorted(cells))))
+# (For twenty-five seconds: touches go quickly on some emulators, and in the first seconds of a round hardly an animal has come out yet.)
+end = time.time() + 25; turn = 0
+while time.time() < end:
+    f = middle(foods[turn % 2]); sh(f"input tap {int(f[0])} {int(f[1])}; " + "; ".join(f"input tap {int(x)} {int(y)}" for x, y in (middle(cells[n]) for n in sorted(cells)))); turn += 1
 tap(m["rules"]); check(lambda: named("굴에서 다람쥐와 토끼가", starts=True), "the release build's rules open in a round"); m = meadow(); shot("9-release")
 check(m is not None and m["fed"] >= 1 and m["left"] < 60, f"the release build feeds: {m and m['fed']} fed, {m and m['left']} s left")
 crashes = adb("logcat", "-d", "-t", "4000"); bad = [l for l in crashes.splitlines() if "FATAL EXCEPTION" in l or ("AndroidRuntime" in l and "ssokssok" in l)]
