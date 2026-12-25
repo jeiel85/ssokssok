@@ -1,0 +1,5 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+  <!-- A head with two ears over a mound: the one-colour layer for themed icons. -->
+  <path android:fillColor="#3E7D3A" android:pathData="M30,74 a24,14 0 0 1 48,0 z"/>
+  <path android:fillColor="#3E7D3A" android:pathData="M54,36 a13,13 0 1 1 -0.1,0 z M43,26 l5,10 l-8,2 z M65,26 l-5,10 l8,2 z"/>
+</vector>
