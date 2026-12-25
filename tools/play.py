@@ -9,6 +9,7 @@ A touch takes the emulator about half a second and an animal stays up for one an
 what it checks is that the count, the end panel and the save say what the log said happened.
 """
 import queue, re, subprocess, sys, threading, time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 DEBUG, RELEASE, OUT = sys.argv[1], sys.argv[2], Path(sys.argv[3])
@@ -78,12 +79,19 @@ def check(ok, what, seconds=8):
         print("on the screen:", [n["says"] for n in nodes(xml)][:40], "| saved:", best(), "| the log's last words:", [" ".join(w) for t, w in log.all[-25:]], flush=True)
         raise SystemExit(what)
 def nodes(xml):
-    """Every thing on the screen that says something: its words, whether it is marked as chosen, and where it is."""
+    """Every thing on the screen that says something: its words, whether it is marked as chosen, and where it is.
+    (A thing to choose that also says something is told as two things in the same place: the thing itself, which carries the mark, and inside it its words.
+    The words count as chosen when the thing around them, in the same place, is.)"""
     out = []
-    for n in re.findall(r"<node [^>]*>", xml):
-        words = re.search(r'content-desc="([^"]+)"', n) or re.search(r'text="([^"]+)"', n); b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n)
-        if words and b: out.append({"says": words[1], "chosen": 'checked="true"' in n or 'selected="true"' in n, "box": tuple(int(v) for v in b.groups())})
-    return out
+    try: root = ET.fromstring(xml)
+    except ET.ParseError: return out
+    def walk(e, above):
+        b = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", e.get("bounds", "")); box = tuple(int(v) for v in b.groups()) if b else None
+        chosen = e.get("checked") == "true" or e.get("selected") == "true" or (box is not None and above is not None and above[0] == box and above[1])
+        words = e.get("content-desc") or e.get("text")
+        if words and box: out.append({"says": words, "chosen": chosen, "box": box})
+        for c in e: walk(c, (box, chosen))
+    walk(root, None); return out
 def middle(b): return ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
 def find(words, xml=None, starts=False):
     n = next((n for n in nodes(xml or screen()) if (n["says"].startswith(words) if starts else n["says"] == words)), None)
