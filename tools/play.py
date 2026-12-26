@@ -202,7 +202,7 @@ SPOTS = (dict(log.cells), dict(log.foods))
 def whole(what, dp, wide, high):
     """(Turned on its side, the game first comes up upright, as the home screen stands, and is turned a moment later, saying anew where its burrows are:
     what counts is how they lie once it is still, so they are read again for some seconds.)"""
-    log.take(); log.cells.clear(); log.foods.clear(); start(); end = time.time() + 12
+    log.take(); log.cells.clear(); log.foods.clear(); start(); end = time.time() + 40
     while True:
         log.take(); boxes = list(log.cells.values()) + list(log.foods.values())
         small = [b for b in log.cells.values() if b[2] - b[0] < 80 * dp or b[3] - b[1] < 80 * dp] + [b for b in log.foods.values() if b[2] - b[0] < 120 * dp or b[3] - b[1] < 48 * dp]
