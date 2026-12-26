@@ -150,7 +150,9 @@ fun Meadow(best: Best, sound: Sounds, soundOn: Boolean, setSound: () -> Unit, sa
     fun begin() { field = Field(); time = 0f; record = false; sheet = ""; beat++; tell?.invoke("start") }
     if (tell != null) LaunchedEffect(hand) { tell("hand $hand") }
     /** (For `tell` only: where a thing is in the window, which is the whole screen.) */
-    fun Modifier.told(what: String) = if (tell == null) this else onGloballyPositioned { c -> c.boundsInWindow().let { tell("$what ${it.left.toInt()} ${it.top.toInt()} ${it.right.toInt()} ${it.bottom.toInt()}") } }
+    // (Said only when it is news: said with every drawing, it pushed what matters out of the log.)
+    val lies = remember { HashMap<String, String>() }
+    fun Modifier.told(what: String) = if (tell == null) this else onGloballyPositioned { c -> c.boundsInWindow().let { val at = "${it.left.toInt()} ${it.top.toInt()} ${it.right.toInt()} ${it.bottom.toInt()}"; if (lies.put(what, at) != at) tell("$what $at") } }
 
     BackHandler(sheet == "rules") { sheet = "" }
     Box(Modifier.fillMaxSize().drawBehind { meadow() }) {

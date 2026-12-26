@@ -59,6 +59,14 @@ class Log:
             self.take(.3)
     def left(self, until=None): x = self.said("left", until=until); return int(x[-1][1]) if x else None
 
+def turn(way):
+    """Turns the emulator (1: on its side, 0: upright). Now and then it takes no notice: then it is asked again, and that is said."""
+    for k in range(6):
+        sh(f"settings put system accelerometer_rotation 0; settings put system user_rotation {way}; wm user-rotation lock {way} 2>/dev/null || true"); end = time.time() + 8
+        while time.time() < end:
+            m = re.search(r"mCurrentRotation=(?:ROTATION_)?(\d+)", sh("dumpsys window displays")); time.sleep(1)
+            if m and (int(m[1]) in (1, 90)) == (way == 1): return
+        print("the emulator was asked again to turn", flush=True)
 def screen(tries=4):
     xml = sh("uiautomator dump /data/local/tmp/u.xml >/dev/null 2>&1; cat /data/local/tmp/u.xml 2>/dev/null; rm -f /data/local/tmp/u.xml")
     # Another app of the emulator that hangs puts its dialog over the meadow: it is told to wait. A screen that could not be read is read again.
@@ -211,8 +219,8 @@ def whole(what, dp, wide, high):
         time.sleep(.5)
     shot(what.replace(" ", "-")); check(len(log.cells) == 9 and len(log.foods) == 2 and not small and not out, f"{what}: nine burrows and two foods, none too small {small[:3]} or off the screen {out[:3]}")
 sh("wm size 720x1280; wm density 320"); time.sleep(2); whole("a small phone", 2.0, 720, 1280)
-sh("wm size reset; wm density reset; settings put system accelerometer_rotation 0; settings put system user_rotation 1"); time.sleep(3); whole("on its side", 2.625, 2400, 1080)
-sh("settings put system user_rotation 0"); time.sleep(3); sh("settings put system font_scale 1.3"); time.sleep(2); whole("large letters", 2.625, 1080, 2400)
+sh("wm size reset; wm density reset"); time.sleep(3); start(); turn(1); time.sleep(3); whole("on its side", 2.625, 2400, 1080)
+turn(0); time.sleep(3); sh("settings put system font_scale 1.3"); time.sleep(2); whole("large letters", 2.625, 1080, 2400)
 sh("settings put system font_scale 1.0"); time.sleep(1)
 
 # The release build says nothing to the log, so it is fed blind: each food in turn to every burrow, at the places the debug build showed. Then the rules hold the round still to read the count.
